@@ -343,6 +343,7 @@ async def generate_async(
     sampling_params: SamplingParams,
     request_id: str,
     kv_transfer_params: Optional[Dict[str, Any]] = None,
+    data_parallel_rank: Optional[int] = None,
 ) -> AsyncGenerator[Dict[str, Any], None]:
     """Generate text asynchronously for non-streaming requests."""
     global engine, tokenizer
@@ -384,6 +385,7 @@ async def generate_async(
             sampling_params,
             stream_callback=completion_callback,
             kv_transfer_params=kv_transfer_params,
+            data_parallel_rank=data_parallel_rank,
         )
 
     seq = await loop.run_in_executor(None, do_preprocess)
@@ -438,6 +440,7 @@ async def generate_async_multimodal(
     multimodal_data: Dict[str, Any],
     sampling_params: SamplingParams,
     request_id: str,
+    data_parallel_rank: Optional[int] = None,
 ) -> AsyncGenerator[Dict[str, Any], None]:
     """Generate text asynchronously for one multimodal request."""
     global engine, tokenizer
@@ -470,6 +473,7 @@ async def generate_async_multimodal(
             sampling_params,
             stream_callback=completion_callback,
             multimodal_data=multimodal_data,
+            data_parallel_rank=data_parallel_rank,
         )
 
     seq = await loop.run_in_executor(None, do_preprocess)
@@ -519,6 +523,7 @@ async def generate_async_fanout(
     request_id: str,
     kv_transfer_params: Optional[Dict[str, Any]] = None,
     multimodal_data: Optional[Dict[str, Any]] = None,
+    data_parallel_rank: Optional[int] = None,
 ) -> List[Dict[str, Any]]:
     """Non-streaming n>1 path: fan out N siblings and await all of them.
 
@@ -569,6 +574,7 @@ async def generate_async_fanout(
             kv_transfer_params=kv_transfer_params,
             multimodal_data=multimodal_data,
             parent_request_id=request_id,
+            data_parallel_rank=data_parallel_rank,
         )
 
     seqs = await loop.run_in_executor(None, do_preprocess)
@@ -641,6 +647,7 @@ async def setup_streaming_request(
     request_id: str,
     kv_transfer_params: Optional[Dict[str, Any]] = None,
     multimodal_data: Optional[Dict[str, Any]] = None,
+    data_parallel_rank: Optional[int] = None,
 ) -> Tuple[int, asyncio.Queue]:
     """Set up a streaming request with the engine."""
     global engine, _stream_queues, _seq_id_to_request_id
@@ -664,6 +671,7 @@ async def setup_streaming_request(
             stream_callback=stream_callback,
             kv_transfer_params=kv_transfer_params,
             multimodal_data=multimodal_data,
+            data_parallel_rank=data_parallel_rank,
         )
         _seq_id_to_request_id[seq.id] = request_id
         return seq
@@ -700,6 +708,7 @@ async def setup_streaming_request_fanout(
     request_id: str,
     kv_transfer_params: Optional[Dict[str, Any]] = None,
     multimodal_data: Optional[Dict[str, Any]] = None,
+    data_parallel_rank: Optional[int] = None,
 ) -> Tuple[List[int], asyncio.Queue]:
     """Fan-out variant of :func:`setup_streaming_request`.
 
@@ -737,6 +746,7 @@ async def setup_streaming_request_fanout(
             kv_transfer_params=kv_transfer_params,
             multimodal_data=multimodal_data,
             parent_request_id=request_id,
+            data_parallel_rank=data_parallel_rank,
         )
         for seq in seqs:
             _seq_id_to_request_id[seq.id] = request_id
@@ -830,6 +840,7 @@ async def chat_completions(request: ChatCompletionRequest):
         )
 
         request_id = f"chatcmpl-{uuid.uuid4().hex}"
+        dp_rank = request.data_parallel_rank
 
         _log_request_event("request", request_id, request.model_dump())
 
@@ -859,6 +870,7 @@ async def chat_completions(request: ChatCompletionRequest):
                     request_id,
                     multimodal_data=stream_multimodal_data,
                     kv_transfer_params=request.kv_transfer_params,
+                    data_parallel_rank=dp_rank,
                 )
                 gen = stream_chat_response_fanout(
                     request_id,
@@ -876,6 +888,7 @@ async def chat_completions(request: ChatCompletionRequest):
                     request_id,
                     multimodal_data=stream_multimodal_data,
                     kv_transfer_params=request.kv_transfer_params,
+                    data_parallel_rank=dp_rank,
                 )
                 gen = stream_chat_response(
                     request_id,
@@ -899,6 +912,7 @@ async def chat_completions(request: ChatCompletionRequest):
                 request_id,
                 multimodal_data=multimodal_data,
                 kv_transfer_params=request.kv_transfer_params,
+                data_parallel_rank=dp_rank,
             )
             if not outputs:
                 raise RuntimeError("No output generated")
@@ -910,6 +924,7 @@ async def chat_completions(request: ChatCompletionRequest):
                 multimodal_data,
                 sampling_params,
                 request_id,
+                data_parallel_rank=dp_rank,
             ):
                 final_output = output
             if final_output is None:
@@ -923,6 +938,7 @@ async def chat_completions(request: ChatCompletionRequest):
                 sampling_params,
                 request_id,
                 kv_transfer_params=request.kv_transfer_params,
+                data_parallel_rank=dp_rank,
             )
             if not outputs:
                 raise RuntimeError("No output generated")
@@ -934,6 +950,7 @@ async def chat_completions(request: ChatCompletionRequest):
                 sampling_params,
                 request_id,
                 kv_transfer_params=request.kv_transfer_params,
+                data_parallel_rank=dp_rank,
             ):
                 final_output = output
             if final_output is None:
@@ -972,6 +989,7 @@ async def completions(request: CompletionRequest):
         )
 
         request_id = f"cmpl-{uuid.uuid4().hex}"
+        dp_rank = request.data_parallel_rank
 
         _log_request_event("request", request_id, request.model_dump())
 
@@ -983,6 +1001,7 @@ async def completions(request: CompletionRequest):
                     sampling_params,
                     request_id,
                     kv_transfer_params=request.kv_transfer_params,
+                    data_parallel_rank=dp_rank,
                 )
                 gen = stream_completion_response_fanout(
                     request_id,
@@ -999,6 +1018,7 @@ async def completions(request: CompletionRequest):
                     sampling_params,
                     request_id,
                     kv_transfer_params=request.kv_transfer_params,
+                    data_parallel_rank=dp_rank,
                 )
                 gen = stream_completion_response(
                     request_id,
@@ -1021,6 +1041,7 @@ async def completions(request: CompletionRequest):
                 sampling_params,
                 request_id,
                 kv_transfer_params=request.kv_transfer_params,
+                data_parallel_rank=dp_rank,
             )
             if not outputs:
                 raise RuntimeError("No output generated")
@@ -1032,6 +1053,7 @@ async def completions(request: CompletionRequest):
                 sampling_params,
                 request_id,
                 kv_transfer_params=request.kv_transfer_params,
+                data_parallel_rank=dp_rank,
             ):
                 final_output = output
 
@@ -1369,6 +1391,24 @@ async def kv_transfer_info():
         "dp_size": cfg.parallel_config.data_parallel_size,
         "kv_role": kv_cfg.get("kv_role"),
         "handshake_port": kv_cfg.get("handshake_port", 6301),
+    }
+
+
+@app.get("/server_info")
+async def server_info():
+    """Server metadata for the Atomesh router.
+
+    The router's dp-aware discovery reads ``dp_size`` here to expand the
+    per-DP-rank worker set and enable cache-aware routing to the rank that
+    holds a request's prefix.
+    """
+    global engine, model_name
+    cfg = engine.config
+    return {
+        "model_id": model_name,
+        "served_model_name": model_name,
+        "tp_size": cfg.tensor_parallel_size,
+        "dp_size": cfg.parallel_config.data_parallel_size,
     }
 
 
