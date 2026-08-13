@@ -81,7 +81,9 @@ async def stream_chat_response(
     has_tool_calls = False
 
     # Send initial role chunk
-    yield create_chat_chunk(request_id, model, delta={"role": "assistant"})
+    yield create_chat_chunk(
+        request_id, model, delta={"role": "assistant", "content": ""}
+    )
 
     kv_transfer_params_value = None
 
@@ -294,7 +296,9 @@ async def stream_chat_response_fanout(
     kv_transfer_params_value = None
 
     for i in range(n):
-        yield create_chat_chunk(request_id, model, delta={"role": "assistant"}, index=i)
+        yield create_chat_chunk(
+            request_id, model, delta={"role": "assistant", "content": ""}, index=i
+        )
 
     while not all(finished):
         idx, chunk_data = await shared_queue.get()
